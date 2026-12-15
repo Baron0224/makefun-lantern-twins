@@ -4,7 +4,7 @@
 //   cover  night market mid-hunt, lantern revealing the roof cat
 //   map    the twelve-scene map with stars lit
 
-import { startScene, SCENE_META } from './state.js';
+import { startScene, SCENE_META, spawnFindParticles } from './state.js';
 import { SCENE_DIFFS } from './differences.js';
 
 export function requestedShot() {
@@ -23,28 +23,39 @@ export function applyShotSetup(state, shot, nowMs) {
 }
 
 function setupCover(state, nowMs) {
+  state.playMode = 'story';
   startScene(state, 0);
   const hunt = state.hunt;
-  const found = ['nm-awning', 'nm-sign', 'nm-window', 'nm-umbrella'];
+  const found = ['nm-awning', 'nm-sign', 'nm-window', 'nm-steamers'];
   for (const id of found) {
     hunt.foundIds.add(id);
     hunt.foundAtMs.set(id, nowMs - 3000); // rings settled
   }
-  hunt.score = 1250;
-  hunt.streak = 4;
-  hunt.bestStreak = 4;
+  // the umbrella was found a heartbeat ago: ring still settling,
+  // particles mid-burst and the score popup on the rise
+  const umbrella = SCENE_DIFFS[0].find((d) => d.id === 'nm-umbrella');
+  hunt.foundIds.add(umbrella.id);
+  hunt.foundAtMs.set(umbrella.id, nowMs - 240);
+  spawnFindParticles(hunt, umbrella.x, umbrella.y, nowMs - 240);
+  hunt.popups.push({ x: umbrella.x, y: umbrella.y - 26, text: '+200', bornAt: nowMs - 240 });
+  hunt.score = 1450;
+  hunt.streak = 5;
+  hunt.bestStreak = 5;
   hunt.mistakes = 1;
   hunt.hintsLeft = 2;
   hunt.timeLeft = hunt.timeTotal * 0.58;
-  state.message = 'Found: The paper umbrella has shifted';
+  state.message = 'Found: The paper umbrella has shifted  (+200)';
+  state.shotLoupe = true; // both twins magnified together
   const cat = SCENE_DIFFS[0].find((d) => d.id === 'nm-cat');
   return { x: cat.x, y: cat.y };
 }
 
 function setupMap(state) {
   state.mode = 'map';
+  state.playMode = 'blitz';
   state.unlockedThrough = 5;
   state.starsByScene = [3, 3, 2, 3, 2, 1, 0, 0, 0, 0, 0, 0];
+  state.bestScoreByScene = [2100, 1900, 1650, 2200, 1500, 1200, 0, 0, 0, 0, 0, 0];
   return null;
 }
 
@@ -69,6 +80,7 @@ function setupWin(state, nowMs) {
 }
 
 function setupHard(state, nowMs) {
+  state.playMode = 'blitz';
   startScene(state, 11);
   const hunt = state.hunt;
   const found = ['so-telescope', 'so-sign', 'so-dome-window', 'so-moon', 'so-scarf', 'so-lanterns', 'so-books'];
@@ -76,13 +88,14 @@ function setupHard(state, nowMs) {
     hunt.foundIds.add(id);
     hunt.foundAtMs.set(id, nowMs - 3000);
   }
-  hunt.score = 2100;
+  hunt.score = 2300;
   hunt.streak = 3;
   hunt.bestStreak = 6;
   hunt.mistakes = 2;
   hunt.hintsLeft = 1;
-  hunt.timeLeft = 24;
-  state.message = 'Found: The great telescope aims elsewhere';
+  hunt.timeLeft = 12; // the frame itself is pulsing red
+  state.message = 'Found: The great telescope aims elsewhere  (+5s)';
+  state.shotLoupe = true;
   const constellation = SCENE_DIFFS[11].find((d) => d.id === 'so-constellation');
   hunt.hintFlare = { x: constellation.x + 14, y: constellation.y - 10, startedAt: nowMs - 650 };
   const comet = SCENE_DIFFS[11].find((d) => d.id === 'so-comet');

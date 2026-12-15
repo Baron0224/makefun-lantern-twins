@@ -9,8 +9,9 @@ import {
 import { SCENE_DIFFS, drawMutations } from './differences.js';
 import { drawSceneBase } from './scenes.js';
 import { createLantern, lanternLightAt, driftLanternToward, drawLanternLight, drawHintFlare, drawLanternSparkles } from './lantern.js';
-import { drawHud, drawPanelFrames, drawFoundRings, drawWrongMarks, drawParticles, drawFooter } from './hud.js';
-import { drawTitleScreen, drawMapScreen, drawWinScreen, drawLoseScreen, drawPauseVeil, buttonRect, pointInRect, mapStopAt } from './screens.js';
+import { drawHud, drawPanelFrames, drawFoundRings, drawWrongMarks, drawParticles, drawFooter, drawScorePopups, drawTimePressure } from './hud.js';
+import { createLoupe, toggleLoupe, drawTwinLoupe } from './loupe.js';
+import { drawTitleScreen, drawMapScreen, drawWinScreen, drawLoseScreen, drawPauseVeil, buttonRect, pointInRect, mapStopAt, modeAtPoint } from './screens.js';
 import { attachInput, keyboardLanternVelocity, stagePointFromEvent } from './input.js';
 import { ensureAudio, playFindChime, playMissThud, playHintShimmer, playTick, playWinFanfare, playLoseTone, playSceneStart } from './audio.js';
 import { requestedShot, applyShotSetup } from './shots.js';
@@ -21,19 +22,24 @@ const statusLine = document.getElementById('status');
 
 const state = createGameState();
 const lantern = createLantern();
+const loupe = createLoupe();
 let lanternTarget = { x: lantern.x, y: lantern.y };
 let hoveredScene = -1;
 let lastTickSecond = -1;
 let messageTimer = 0;
 
 const shot = requestedShot();
+let shotRenderMs = null; // screenshots render at one frozen instant
 if (shot) {
-  const wanted = applyShotSetup(state, shot, performance.now());
+  const baseMs = performance.now();
+  shotRenderMs = baseMs + 260;
+  const wanted = applyShotSetup(state, shot, baseMs);
   if (wanted) {
     lantern.x = wanted.x;
     lantern.y = wanted.y;
     lanternTarget = { x: wanted.x, y: wanted.y };
   }
+  if (state.shotLoupe) loupe.on = true;
 }
 
 function announce(text) {
@@ -57,7 +63,12 @@ function attemptMark(x, y) {
     if (state.mode === 'win') playWinFanfare();
   } else if (outcome.result === 'miss') {
     playMissThud();
-    showMessage('Not there — five seconds of oil burned.', nowMs);
+    const missLine = state.playMode === 'zen'
+      ? 'Not there — the zen lantern forgives.'
+      : state.playMode === 'blitz'
+        ? 'Not there — three seconds of oil burned.'
+        : 'Not there — five seconds of oil burned.';
+    showMessage(missLine, nowMs);
     if (state.mode === 'lose') playLoseTone();
   }
 }
@@ -119,6 +130,11 @@ const input = attachInput(canvas, {
   onHint() {
     spendHint();
   },
+  onLoupeToggle() {
+    if (state.mode !== 'play') return;
+    const on = toggleLoupe(loupe);
+    showMessage(on ? 'Twin Loupe raised — both pictures magnified together.' : 'Twin Loupe lowered.', performance.now());
+  },
   onPauseToggle() {
     if (state.mode === 'play') state.mode = 'paused';
     else if (state.mode === 'paused') state.mode = 'play';
@@ -134,7 +150,11 @@ const input = attachInput(canvas, {
 
 function handleScreenClick(point) {
   if (state.mode === 'title') {
-    if (pointInRect(point, buttonRect(STAGE_W / 2, 472, 300, 58))) goToMap();
+    const picked = modeAtPoint(point);
+    if (picked) {
+      state.playMode = picked;
+      announce(`${picked} mode chosen.`);
+    } else if (pointInRect(point, buttonRect(STAGE_W / 2, 556, 320, 56))) goToMap();
   } else if (state.mode === 'map') {
     const stop = mapStopAt(point);
     if (stop >= 0 && stop <= state.unlockedThrough) beginScene(stop);
@@ -172,20 +192,31 @@ function applyStageTransform() {
   ctx.setTransform(scale, 0, 0, scale, offsetX, offsetY);
 }
 
+function paintPanelPicture(side, nowMs, forLoupe = false) {
+  drawSceneBase(ctx, state.sceneIndex);
+  // inside the loupe every secret stands in full light, so the two
+  // magnified twins can be compared detail for detail
+  const glowAt = forLoupe ? () => 1 : (x, y) => lanternLightAt(lantern, x, y);
+  drawMutations(ctx, state.sceneIndex, side, glowAt);
+  if (!forLoupe) {
+    drawLanternLight(ctx, lantern, nowMs);
+    drawLanternSparkles(ctx, lantern, SCENE_DIFFS[state.sceneIndex], state.hunt.foundIds, nowMs);
+  }
+  if (state.hunt.hintFlare) drawHintFlare(ctx, state.hunt.hintFlare, nowMs);
+  drawFoundRings(ctx, state, nowMs);
+  drawWrongMarks(ctx, state.hunt, nowMs);
+  drawParticles(ctx, state.hunt, nowMs);
+  drawScorePopups(ctx, state.hunt, nowMs);
+}
+
 function drawPanel(panelX, side, nowMs, shakeOffset) {
   ctx.save();
   ctx.translate(panelX + shakeOffset, PANEL_Y);
   ctx.beginPath();
   ctx.rect(0, 0, PANEL_W, PANEL_H);
   ctx.clip();
-  drawSceneBase(ctx, state.sceneIndex);
-  drawMutations(ctx, state.sceneIndex, side, (x, y) => lanternLightAt(lantern, x, y));
-  drawLanternLight(ctx, lantern, nowMs);
-  drawLanternSparkles(ctx, lantern, SCENE_DIFFS[state.sceneIndex], state.hunt.foundIds, nowMs);
-  if (state.hunt.hintFlare) drawHintFlare(ctx, state.hunt.hintFlare, nowMs);
-  drawFoundRings(ctx, state, nowMs);
-  drawWrongMarks(ctx, state.hunt, nowMs);
-  drawParticles(ctx, state.hunt, nowMs);
+  paintPanelPicture(side, nowMs);
+  drawTwinLoupe(ctx, loupe, lantern, () => paintPanelPicture(side, nowMs, true), nowMs);
   ctx.restore();
 }
 
@@ -202,6 +233,7 @@ function drawHunt(nowMs) {
   drawPanel(RIGHT_PANEL_X, 1, nowMs, shakeOffset);
   drawHud(ctx, state, nowMs);
   drawFooter(ctx, state);
+  drawTimePressure(ctx, state.hunt, nowMs, state.playMode);
   if (state.mode === 'paused') drawPauseVeil(ctx, nowMs);
 }
 
@@ -210,7 +242,7 @@ function render(nowMs) {
   ctx.fillStyle = '#0b0e1a';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   applyStageTransform();
-  if (state.mode === 'title') drawTitleScreen(ctx, nowMs);
+  if (state.mode === 'title') drawTitleScreen(ctx, nowMs, state);
   else if (state.mode === 'map') drawMapScreen(ctx, state, nowMs, hoveredScene);
   else if (state.mode === 'win') drawWinScreen(ctx, state, nowMs);
   else if (state.mode === 'lose') drawLoseScreen(ctx, state, nowMs);
@@ -219,9 +251,10 @@ function render(nowMs) {
 
 let previousMs = performance.now();
 
-function frame(nowMs) {
-  const dtSeconds = Math.min(0.05, (nowMs - previousMs) / 1000);
-  previousMs = nowMs;
+function frame(rawNowMs) {
+  const nowMs = state.shotMode && shotRenderMs !== null ? shotRenderMs : rawNowMs;
+  const dtSeconds = Math.min(0.05, (rawNowMs - previousMs) / 1000);
+  previousMs = rawNowMs;
 
   if (state.mode === 'play') {
     const velocity = keyboardLanternVelocity(input.keysDown);

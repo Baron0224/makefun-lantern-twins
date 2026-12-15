@@ -37,9 +37,29 @@ export const SCENE_META = [
 export const HINTS_PER_SCENE = 3;
 export const WRONG_CLICK_PENALTY_SECONDS = 5;
 
+// Three ways to hunt. Story is the twelve-scene campaign; Blitz is
+// a short fuse that every find feeds; Zen never burns out and lets
+// hints be bought with score instead of rationed.
+export const PLAY_MODES = [
+  { id: 'story', name: 'Story Hunt', tagline: 'Twelve scenes, stars to light' },
+  { id: 'blitz', name: 'Lantern Blitz', tagline: '75 seconds, +5s per find' },
+  { id: 'zen', name: 'Zen Sweep', tagline: 'No clock, hints cost score' },
+];
+
+export const BLITZ_START_SECONDS = 75;
+export const BLITZ_FIND_BONUS_SECONDS = 5;
+export const BLITZ_WRONG_PENALTY_SECONDS = 3;
+export const ZEN_HINT_COST_POINTS = 150;
+
+export function playModeName(state) {
+  const mode = PLAY_MODES.find((m) => m.id === state.playMode);
+  return mode ? mode.name : 'Story Hunt';
+}
+
 export function createGameState() {
   return {
     mode: 'title', // title | map | play | paused | win | lose
+    playMode: 'story', // story | blitz | zen
     sceneIndex: 0,
     unlockedThrough: 0,
     starsByScene: SCENE_META.map(() => 0),
@@ -56,19 +76,24 @@ export function startScene(state, sceneIndex) {
   const tier = TIERS[meta.tier];
   state.sceneIndex = sceneIndex;
   state.mode = 'play';
+  const blitz = state.playMode === 'blitz';
+  const zen = state.playMode === 'zen';
+  const seconds = blitz ? BLITZ_START_SECONDS : tier.seconds;
   state.hunt = {
     sceneIndex,
     foundIds: new Set(),
     foundAtMs: new Map(), // diff id -> when found, drives ring animation
-    timeLeft: tier.seconds,
-    timeTotal: tier.seconds,
+    timeLeft: zen ? 0 : seconds, // zen counts up from zero instead
+    timeTotal: seconds,
+    elapsed: 0,
     score: 0,
     streak: 0,
     bestStreak: 0,
     mistakes: 0,
-    hintsLeft: HINTS_PER_SCENE,
+    hintsLeft: zen ? Infinity : HINTS_PER_SCENE,
     hintFlare: null, // {x, y, startedAt} while a hint pulse is showing
     particles: [],
+    popups: [], // {x, y, text, bornAt} floating score labels
     wrongMarks: [], // {x, y, startedAt} red crosses from bad clicks
     shakeUntil: 0,
     finishedAt: 0,
@@ -101,15 +126,24 @@ export function markAttempt(state, x, y, glowAt, nowMs) {
     const points = 100 * streakMultiplier(hunt.streak - 1);
     hunt.score += points;
     spawnFindParticles(hunt, hit.x, hit.y, nowMs);
+    hunt.popups.push({ x: hit.x, y: hit.y - 26, text: `+${points}`, bornAt: nowMs });
+    if (state.playMode === 'blitz') {
+      hunt.timeLeft = Math.min(99, hunt.timeLeft + BLITZ_FIND_BONUS_SECONDS);
+      hunt.popups.push({ x: hit.x, y: hit.y + 30, text: '+5s', bornAt: nowMs });
+    }
     if (remainingCount(state) === 0) finishScene(state, true, nowMs);
     return { result: 'found', diff: hit, points };
   }
   hunt.mistakes += 1;
   hunt.streak = 0;
-  hunt.timeLeft = Math.max(0, hunt.timeLeft - WRONG_CLICK_PENALTY_SECONDS);
+  if (state.playMode === 'blitz') {
+    hunt.timeLeft = Math.max(0, hunt.timeLeft - BLITZ_WRONG_PENALTY_SECONDS);
+  } else if (state.playMode !== 'zen') {
+    hunt.timeLeft = Math.max(0, hunt.timeLeft - WRONG_CLICK_PENALTY_SECONDS);
+  }
   hunt.wrongMarks.push({ x, y, startedAt: nowMs });
   hunt.shakeUntil = nowMs + 220;
-  if (hunt.timeLeft <= 0) finishScene(state, false, nowMs);
+  if (state.playMode !== 'zen' && hunt.timeLeft <= 0) finishScene(state, false, nowMs);
   return { result: 'miss' };
 }
 
@@ -119,7 +153,12 @@ export function useHint(state, nowMs, randomFn) {
   const unfound = SCENE_DIFFS[state.sceneIndex].filter((d) => !hunt.foundIds.has(d.id));
   if (unfound.length === 0) return null;
   const pick = unfound[Math.floor(randomFn() * unfound.length)];
-  hunt.hintsLeft -= 1;
+  if (state.playMode === 'zen') {
+    hunt.score = Math.max(0, hunt.score - ZEN_HINT_COST_POINTS);
+    hunt.popups.push({ x: pick.x, y: pick.y - 30, text: `-${ZEN_HINT_COST_POINTS}`, bornAt: nowMs });
+  } else {
+    hunt.hintsLeft -= 1;
+  }
   hunt.hintFlare = {
     x: pick.x + (randomFn() * 56 - 28),
     y: pick.y + (randomFn() * 56 - 28),
@@ -131,6 +170,8 @@ export function useHint(state, nowMs, randomFn) {
 export function tickHunt(state, dtSeconds, nowMs) {
   const hunt = state.hunt;
   if (!hunt || state.mode !== 'play' || state.shotMode) return null;
+  hunt.elapsed += dtSeconds;
+  if (state.playMode === 'zen') return null; // the zen lantern never burns out
   hunt.timeLeft -= dtSeconds;
   if (hunt.timeLeft <= 0) {
     hunt.timeLeft = 0;
@@ -140,7 +181,12 @@ export function tickHunt(state, dtSeconds, nowMs) {
   return null;
 }
 
-export function starsForHunt(hunt) {
+export function starsForHunt(hunt, playMode = 'story') {
+  if (playMode === 'zen') {
+    if (hunt.mistakes <= 1) return 3;
+    if (hunt.mistakes <= 4) return 2;
+    return 1;
+  }
   const fractionLeft = hunt.timeLeft / hunt.timeTotal;
   if (fractionLeft >= 0.45 && hunt.mistakes <= 2) return 3;
   if (fractionLeft >= 0.2) return 2;
@@ -152,7 +198,7 @@ export function finishScene(state, won, nowMs) {
   hunt.finishedAt = nowMs;
   if (won) {
     hunt.score += Math.round(hunt.timeLeft) * 10;
-    const stars = starsForHunt(hunt);
+    const stars = starsForHunt(hunt, state.playMode);
     hunt.starsEarned = stars;
     state.starsByScene[state.sceneIndex] = Math.max(state.starsByScene[state.sceneIndex], stars);
     state.bestScoreByScene[state.sceneIndex] = Math.max(state.bestScoreByScene[state.sceneIndex], hunt.score);

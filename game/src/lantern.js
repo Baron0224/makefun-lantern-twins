@@ -50,10 +50,15 @@ export function drawLanternLight(ctx, lantern, nowMs) {
   ctx.arc(lantern.x, lantern.y, r, 0, Math.PI * 2);
   ctx.fill();
 
-  ctx.strokeStyle = 'rgba(255,224,160,0.55)';
-  ctx.lineWidth = 2.4;
+  ctx.strokeStyle = 'rgba(255,224,160,0.30)';
+  ctx.lineWidth = 1.6;
   ctx.beginPath();
   ctx.arc(lantern.x, lantern.y, r * 0.86, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,224,160,0.14)';
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.arc(lantern.x, lantern.y, r * 0.98, 0, Math.PI * 2);
   ctx.stroke();
 
   drawLanternSprite(ctx, lantern.x, lantern.y, nowMs);

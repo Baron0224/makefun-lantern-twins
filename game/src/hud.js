@@ -2,7 +2,7 @@
 // timer bar, streak and score readouts, found rings, wrong marks and
 // find particles. Everything the player watches while hunting.
 
-import { STAGE_W, PANEL_W, PANEL_H, LEFT_PANEL_X, RIGHT_PANEL_X, PANEL_Y, SCENE_META, TIERS, remainingCount, streakMultiplier } from './state.js';
+import { STAGE_W, STAGE_H, PANEL_W, PANEL_H, LEFT_PANEL_X, RIGHT_PANEL_X, PANEL_Y, SCENE_META, TIERS, remainingCount, streakMultiplier, playModeName } from './state.js';
 import { SCENE_DIFFS } from './differences.js';
 
 const GOLD = '#ffd76a';
@@ -29,7 +29,7 @@ export function drawHud(ctx, state, nowMs) {
   ctx.fillText(meta.title, 28, 32);
   ctx.fillStyle = '#b9c4de';
   ctx.font = '15px Verdana, sans-serif';
-  ctx.fillText(`${tier.name} · Scene ${state.sceneIndex + 1} of 12`, 28, 60);
+  ctx.fillText(`${playModeName(state)} · ${tier.name} · Scene ${state.sceneIndex + 1} of 12`, 28, 60);
 
   const left = hunt ? remainingCount(state) : 0;
   if (left !== lastLeftCount) {
@@ -48,9 +48,12 @@ export function drawHud(ctx, state, nowMs) {
   ctx.restore();
   ctx.fillStyle = '#b9c4de';
   ctx.font = '14px Verdana, sans-serif';
-  ctx.fillText('differences still hiding', STAGE_W / 2, 72);
+  ctx.fillText('differences still hiding', STAGE_W / 2, 70);
 
-  if (hunt) drawTimerBar(ctx, hunt, nowMs);
+  if (hunt) {
+    drawFoundPips(ctx, state);
+    drawTimerBar(ctx, hunt, nowMs, state.playMode);
+  }
 
   ctx.textAlign = 'right';
   ctx.fillStyle = CREAM;
@@ -72,10 +75,37 @@ export function drawHud(ctx, state, nowMs) {
   if (hunt) drawHintPips(ctx, hunt.hintsLeft, STAGE_W - 28, 104);
 }
 
-export function drawTimerBar(ctx, hunt, nowMs) {
+export function drawFoundPips(ctx, state) {
+  // one pip per difference: gold once found, hollow while hiding
+  const diffs = SCENE_DIFFS[state.sceneIndex];
+  const hunt = state.hunt;
+  const spacing = 15;
+  const startX = STAGE_W / 2 - ((diffs.length - 1) * spacing) / 2;
+  diffs.forEach((diff, i) => {
+    const x = startX + i * spacing;
+    const found = hunt.foundIds.has(diff.id);
+    ctx.fillStyle = found ? GOLD : 'rgba(255,255,255,0.16)';
+    ctx.beginPath();
+    ctx.arc(x, 84, found ? 4.6 : 3.8, 0, Math.PI * 2);
+    ctx.fill();
+  });
+}
+
+export function drawTimerBar(ctx, hunt, nowMs, playMode = 'story') {
   const barX = STAGE_W / 2 - 190;
-  const barY = 86;
+  const barY = 92;
   const barW = 380;
+  ctx.fillStyle = CREAM;
+  ctx.font = 'bold 16px Verdana, sans-serif';
+  ctx.textAlign = 'left';
+  if (playMode === 'zen') {
+    ctx.fillStyle = 'rgba(159,216,201,0.25)';
+    roundRectPath(ctx, barX, barY, barW, 11, 5.5);
+    ctx.fill();
+    ctx.fillStyle = '#9fd8c9';
+    ctx.fillText(`zen ${Math.floor(hunt.elapsed)}s`, barX + barW + 12, barY + 6);
+    return;
+  }
   const fraction = Math.max(0, hunt.timeLeft / hunt.timeTotal);
   ctx.fillStyle = 'rgba(255,255,255,0.12)';
   roundRectPath(ctx, barX, barY, barW, 11, 5.5);
@@ -88,10 +118,42 @@ export function drawTimerBar(ctx, hunt, nowMs) {
     roundRectPath(ctx, barX, barY, Math.max(11, barW * fraction), 11, 5.5);
     ctx.fill();
   }
-  ctx.fillStyle = CREAM;
-  ctx.font = 'bold 16px Verdana, sans-serif';
-  ctx.textAlign = 'left';
+  ctx.fillStyle = hunt.timeLeft <= 15 ? '#ff9d7a' : CREAM;
   ctx.fillText(`${Math.ceil(hunt.timeLeft)}s`, barX + barW + 12, barY + 6);
+}
+
+export function drawScorePopups(ctx, hunt, nowMs) {
+  if (!hunt) return;
+  for (const pop of hunt.popups) {
+    const age = nowMs - pop.bornAt;
+    if (age < 0 || age > 1150) continue;
+    const rise = age / 26;
+    const alpha = age < 150 ? age / 150 : 1 - Math.max(0, (age - 650) / 500);
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+    ctx.font = 'bold 24px Georgia, serif';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = pop.text.startsWith('-') ? '#ff9d7a' : GOLD;
+    ctx.strokeStyle = 'rgba(10,12,28,0.85)';
+    ctx.lineWidth = 4;
+    ctx.strokeText(pop.text, pop.x, pop.y - rise);
+    ctx.fillText(pop.text, pop.x, pop.y - rise);
+    ctx.restore();
+  }
+}
+
+export function drawTimePressure(ctx, hunt, nowMs, playMode = 'story') {
+  // the frame itself tightens when the oil runs low
+  if (!hunt || playMode === 'zen' || hunt.timeLeft > 15 || hunt.timeLeft <= 0) return;
+  const pulse = 0.16 + 0.10 * Math.sin(nowMs / 130);
+  const edge = ctx.createRadialGradient(STAGE_W / 2, STAGE_H / 2, 330, STAGE_W / 2, STAGE_H / 2, 760);
+  edge.addColorStop(0, 'rgba(255,80,60,0)');
+  edge.addColorStop(1, `rgba(255,80,60,${pulse.toFixed(3)})`);
+  ctx.fillStyle = edge;
+  ctx.fillRect(0, 0, STAGE_W, STAGE_H);
+  ctx.strokeStyle = `rgba(255,107,94,${(pulse + 0.25).toFixed(3)})`;
+  ctx.lineWidth = 4;
+  ctx.strokeRect(2, 2, STAGE_W - 4, STAGE_H - 4);
 }
 
 function drawHintPips(ctx, hintsLeft, rightX, y) {
@@ -206,7 +268,7 @@ export function drawFooter(ctx, state) {
   ctx.fillStyle = '#b9c4de';
   ctx.font = '14px Verdana, sans-serif';
   ctx.textAlign = 'right';
-  ctx.fillText('Mouse or arrows: carry lantern · Click / Space: mark · H: hint · P: pause', STAGE_W - 28, 688);
+  ctx.fillText('Mouse or arrows: carry lantern · Click / Space: mark · L: twin loupe · H: hint · P: pause', STAGE_W - 28, 688);
   if (state.message) {
     ctx.textAlign = 'left';
     ctx.fillStyle = GOLD;

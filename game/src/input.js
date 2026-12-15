@@ -54,6 +54,7 @@ export function attachInput(canvas, handlers) {
     if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(key)) event.preventDefault();
     if (key === ' ' || key === 'enter') handlers.onConfirm();
     else if (key === 'h') handlers.onHint();
+    else if (key === 'l' && handlers.onLoupeToggle) handlers.onLoupeToggle();
     else if (key === 'p') handlers.onPauseToggle();
     else if (key === 'escape') handlers.onBack();
     else if (/^[1-9]$/.test(key)) handlers.onSceneJump(Number(key) - 1);

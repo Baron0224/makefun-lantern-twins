@@ -2,7 +2,7 @@
 // market, the twelve-scene map path, the win and lose results, and
 // the pause veil. Each screen is drawn fresh from state every frame.
 
-import { STAGE_W, STAGE_H, SCENE_META, TIERS, totalStars, projectedTimeBonus } from './state.js';
+import { STAGE_W, STAGE_H, SCENE_META, TIERS, totalStars, projectedTimeBonus, PLAY_MODES, playModeName } from './state.js';
 import { SCENE_DIFFS } from './differences.js';
 import { seededRandom } from './scenes.js';
 
@@ -16,25 +16,49 @@ export const MAP_STOPS = [
   { x: 1030, y: 490 }, { x: 1110, y: 380 }, { x: 1150, y: 480 }, { x: 1180, y: 360 },
 ];
 
-export function drawTitleScreen(ctx, nowMs) {
+export const MODE_BUTTON_Y = 452;
+export const MODE_BUTTON_W = 300;
+export const MODE_BUTTON_H = 64;
+
+export function modeButtonRect(index) {
+  return buttonRect(STAGE_W / 2 + (index - 1) * 330, MODE_BUTTON_Y, MODE_BUTTON_W, MODE_BUTTON_H);
+}
+
+export function modeAtPoint(point) {
+  for (let i = 0; i < PLAY_MODES.length; i++) {
+    if (pointInRect(point, modeButtonRect(i))) return PLAY_MODES[i].id;
+  }
+  return null;
+}
+
+export function drawTitleScreen(ctx, nowMs, state) {
   paintNightBackdrop(ctx, nowMs);
   ctx.textAlign = 'center';
   ctx.fillStyle = GOLD;
   ctx.font = 'bold 84px Georgia, serif';
-  ctx.fillText('LANTERN TWINS', STAGE_W / 2, 250);
+  ctx.fillText('LANTERN TWINS', STAGE_W / 2, 226);
   ctx.fillStyle = CREAM;
   ctx.font = 'italic 30px Georgia, serif';
-  ctx.fillText('The Night Market Hunt', STAGE_W / 2, 302);
+  ctx.fillText('The Night Market Hunt', STAGE_W / 2, 278);
   ctx.fillStyle = MUTED;
   ctx.font = '19px Verdana, sans-serif';
-  ctx.fillText('Two pictures. A handful of secrets. One lantern that reveals what daylight hides.', STAGE_W / 2, 356);
-  ctx.fillText('Sweep the light, spot every difference, beat the clock across twelve scenes.', STAGE_W / 2, 386);
+  ctx.fillText('Two pictures. 119 secrets. One lantern that reveals what daylight hides.', STAGE_W / 2, 330);
+  ctx.fillText('Sweep the light, spot every difference, and compare the twins through the loupe.', STAGE_W / 2, 360);
 
-  drawButton(ctx, STAGE_W / 2, 472, 300, 58, 'BEGIN THE HUNT', true, nowMs);
+  PLAY_MODES.forEach((mode, i) => {
+    const cx = STAGE_W / 2 + (i - 1) * 330;
+    const selected = state && state.playMode === mode.id;
+    drawButton(ctx, cx, MODE_BUTTON_Y, MODE_BUTTON_W, MODE_BUTTON_H, mode.name.toUpperCase(), selected, nowMs);
+    ctx.fillStyle = selected ? GOLD : MUTED;
+    ctx.font = '15px Verdana, sans-serif';
+    ctx.fillText(mode.tagline, cx, MODE_BUTTON_Y + 54);
+  });
+
+  drawButton(ctx, STAGE_W / 2, 556, 320, 56, 'BEGIN THE HUNT', true, nowMs);
   ctx.fillStyle = MUTED;
   ctx.font = '15px Verdana, sans-serif';
-  ctx.fillText('Mouse or arrow keys carry the lantern · Click or Space marks a find · H hint · P pause', STAGE_W / 2, 556);
-  ctx.fillText('Some differences exist only inside the lantern light. Sweep slowly.', STAGE_W / 2, 584);
+  ctx.fillText('Mouse or arrows carry the lantern · Click or Space marks · L twin loupe · H hint · P pause', STAGE_W / 2, 616);
+  ctx.fillText('Some differences exist only inside the lantern light. Sweep slowly.', STAGE_W / 2, 644);
 }
 
 export function drawMapScreen(ctx, state, nowMs, hoveredScene) {
@@ -45,7 +69,7 @@ export function drawMapScreen(ctx, state, nowMs, hoveredScene) {
   ctx.fillText('CHOOSE YOUR HUNT', STAGE_W / 2, 84);
   ctx.fillStyle = MUTED;
   ctx.font = '18px Verdana, sans-serif';
-  ctx.fillText(`Twelve scenes · ${totalStars(state)} of 36 stars lit`, STAGE_W / 2, 118);
+  ctx.fillText(`${playModeName(state)} · Twelve scenes · 119 differences · ${totalStars(state)} of 36 stars lit`, STAGE_W / 2, 118);
 
   ctx.font = 'bold 15px Verdana, sans-serif';
   ctx.fillStyle = 'rgba(159,216,201,0.8)';
@@ -140,10 +164,14 @@ export function drawWinScreen(ctx, state, nowMs) {
 
   ctx.font = '20px Verdana, sans-serif';
   ctx.fillStyle = MUTED;
+  const hintsUsed = state.playMode === 'zen' ? 'bought with score' : `${3 - hunt.hintsLeft}`;
+  const finishLine = state.playMode === 'zen'
+    ? `A calm sweep of ${Math.round(hunt.elapsed)} seconds, every secret found`
+    : `Finished with ${Math.ceil(hunt.timeLeft)} seconds of lantern oil to spare`;
   const lines = [
-    `Score ${hunt.score}  ·  Time bonus ${projectedTimeBonus(hunt)}`,
-    `Best streak ${hunt.bestStreak}  ·  Mistakes ${hunt.mistakes}  ·  Hints used ${3 - hunt.hintsLeft}`,
-    `Finished with ${Math.ceil(hunt.timeLeft)} seconds of lantern oil to spare`,
+    `${playModeName(state)}  ·  Score ${hunt.score}  ·  Time bonus ${projectedTimeBonus(hunt)}`,
+    `Best streak ${hunt.bestStreak}  ·  Mistakes ${hunt.mistakes}  ·  Hints used ${hintsUsed}`,
+    finishLine,
   ];
   lines.forEach((line, i) => ctx.fillText(line, STAGE_W / 2, 368 + i * 34));
 
