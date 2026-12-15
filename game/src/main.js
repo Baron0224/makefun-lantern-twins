@@ -283,6 +283,15 @@ function frame(rawNowMs) {
     }
   }
 
+  // First-scene onboarding: until the first find lands, keep the
+  // one-line instruction on screen so a new player knows to click
+  // differences and sweep the lantern for secrets.
+  if (!state.shotMode && state.mode === 'play' && state.sceneIndex === 0 &&
+      state.hunt && state.hunt.foundIds.size === 0 && state.hunt.elapsed < 25) {
+    state.message = 'Click anything that differs between the twins — sweep the lantern to reveal secrets';
+    messageTimer = nowMs + 400;
+  }
+
   if (state.message && nowMs > messageTimer && !state.shotMode) state.message = '';
 
   render(nowMs);

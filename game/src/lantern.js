@@ -3,7 +3,7 @@
 // so sweeping over either picture reveals the same region of its
 // twin. Lantern-only differences fade in with the light level here.
 
-export const LANTERN_RADIUS = 118;
+export const LANTERN_RADIUS = 148;
 
 export function createLantern() {
   return {
@@ -36,8 +36,8 @@ export function drawLanternLight(ctx, lantern, nowMs) {
 
   const dim = ctx.createRadialGradient(lantern.x, lantern.y, r * 0.25, lantern.x, lantern.y, r * 1.9);
   dim.addColorStop(0, 'rgba(8,10,26,0)');
-  dim.addColorStop(0.55, 'rgba(8,10,26,0.10)');
-  dim.addColorStop(1, 'rgba(8,10,26,0.34)');
+  dim.addColorStop(0.55, 'rgba(8,10,26,0.06)');
+  dim.addColorStop(1, 'rgba(8,10,26,0.22)');
   ctx.fillStyle = dim;
   ctx.fillRect(0, 0, 590, 520);
 

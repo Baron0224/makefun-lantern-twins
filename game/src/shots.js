@@ -26,7 +26,7 @@ function setupCover(state, nowMs) {
   state.playMode = 'story';
   startScene(state, 0);
   const hunt = state.hunt;
-  const found = ['nm-awning', 'nm-sign', 'nm-window', 'nm-steamers'];
+  const found = ['nm-sign'];
   for (const id of found) {
     hunt.foundIds.add(id);
     hunt.foundAtMs.set(id, nowMs - 3000); // rings settled
@@ -38,12 +38,12 @@ function setupCover(state, nowMs) {
   hunt.foundAtMs.set(umbrella.id, nowMs - 240);
   spawnFindParticles(hunt, umbrella.x, umbrella.y, nowMs - 240);
   hunt.popups.push({ x: umbrella.x, y: umbrella.y - 26, text: '+200', bornAt: nowMs - 240 });
-  hunt.score = 1450;
-  hunt.streak = 5;
-  hunt.bestStreak = 5;
-  hunt.mistakes = 1;
-  hunt.hintsLeft = 2;
-  hunt.timeLeft = hunt.timeTotal * 0.58;
+  hunt.score = 650;
+  hunt.streak = 2;
+  hunt.bestStreak = 2;
+  hunt.mistakes = 0;
+  hunt.hintsLeft = 3;
+  hunt.timeLeft = hunt.timeTotal * 0.82;
   state.message = 'Found: The paper umbrella has shifted  (+200)';
   state.shotLoupe = true; // both twins magnified together
   const cat = SCENE_DIFFS[0].find((d) => d.id === 'nm-cat');
